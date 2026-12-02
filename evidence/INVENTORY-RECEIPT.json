@@ -1,0 +1,11 @@
+{
+  "application": "make-video-",
+  "repository": "jussray/make-video-",
+  "commitSHA": "59406f5cbc1c5640354ac9859148ad1e92e59450",
+  "criterion": "Ecosystem onboarding inventory: repository inventoried at an exact head with root structure and component presence read from the portfolio audit matrix; staged export set generated from the house skill sources.",
+  "observedAt": "2026-12-02T11:36:24Z",
+  "evidenceHash": "a04c4146df5c82875c3aaa796b77df46e1bc7c85fac14879cea7976c09300475",
+  "evidenceSource": "Portfolio audit lane matrix (lanes/remaining2.json) \u2014 GitHub connector readbacks at the named head; exact payload preserved in coverage/matrix-snapshot.json",
+  "status": "VERIFIED",
+  "authorizationGranted": false
+}
