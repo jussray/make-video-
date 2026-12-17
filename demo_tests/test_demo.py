@@ -3,10 +3,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from demo import RenderError, render, parse_frame_rate
+from demo import RenderError, render, parse_frame_rate, publish_pair
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Requires installed ffmpeg/ffprobe')
@@ -32,6 +33,20 @@ class RenderFlowTests(unittest.TestCase):
             self.assertFalse(result['continuity_cookie']['publish_authority'])
             self.assertEqual(moving.read_bytes()[:8], (root/'real-motion.mp4').read_bytes()[:8])
             with self.assertRaises(RenderError):render([moving,silent],output,receipt,width=640,height=360)
+            failed_output, failed_receipt = root/'failed.mp4', root/'failed.json'
+            real_dumps = json.dumps
+
+            def fail_receipt_serialization(value, *args, **kwargs):
+                if isinstance(value, dict) and value.get('state') == 'VERIFIED_LOCAL_RENDER':
+                    raise OSError('simulated receipt failure')
+                return real_dumps(value, *args, **kwargs)
+
+            with patch('demo.json.dumps', side_effect=fail_receipt_serialization):
+                with self.assertRaises(RenderError):
+                    render([moving,silent],failed_output,failed_receipt,width=640,height=360)
+            self.assertFalse(failed_output.exists())
+            self.assertFalse(failed_receipt.exists())
+
 
     def test_static_video_is_rejected_and_untrusted_motion_not_certified(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -56,6 +71,20 @@ class RenderFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             with self.assertRaises(RenderError):render([],root/'a.mp4',root/'a.json')
+
+
+class PublishPairTests(unittest.TestCase):
+    def test_receipt_collision_leaves_existing_receipt_and_rolls_back_media(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            staged, output, receipt = root/'staged.mp4', root/'final.mp4', root/'proof.json'
+            staged.write_bytes(b'complete staged media')
+            receipt.write_bytes(b'another writer receipt')
+            with self.assertRaises(FileExistsError):
+                publish_pair(staged, output, receipt, {'state': 'VERIFIED_LOCAL_RENDER'})
+            self.assertEqual(receipt.read_bytes(), b'another writer receipt')
+            self.assertEqual(staged.read_bytes(), b'complete staged media')
+            self.assertFalse(output.exists())
 
 
 if __name__ == '__main__':unittest.main()

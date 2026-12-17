@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import tempfile
 import shutil
@@ -164,7 +165,7 @@ def render(clips: list[Path], output: Path, receipt: Path, *, fps: int = 24, wid
         graph.append(f"[{len(inputs)}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=0.18,atrim=duration={total:.6f},asetpts=PTS-STARTPTS[score]")
         graph.append("[native][score]amix=inputs=2:duration=first:normalize=0[audio]")
         audio_label = "audio"
-    with tempfile.TemporaryDirectory(prefix="makevideo-render-") as temporary:
+    with tempfile.TemporaryDirectory(prefix=".makevideo-render-", dir=output.parent) as temporary:
         staged = Path(temporary) / "render.mp4"
         return finish_render(command, graph, audio_label, staged, output, receipt, inputs, sound_info, fps, width, height, total)
 
@@ -196,13 +197,28 @@ def finish_render(command, graph, audio_label, staged, output, receipt, inputs, 
             "inputs": inputs, "soundtrack": sound_info, "output": {"path": str(output), "sha256": sha256(staged), "decoded_frames": decoded_frames, "fps": parse_frame_rate(video.get("r_frame_rate")), "full_decode": True, "motion_probe": motion, "duration_s": duration, "width": width, "height": height, "video_codec": "h264", "audio_codec": "aac"},
             "limitations": ["Local FFmpeg edit of actual source video clips, not an AI-generated film", "Input copyright/consent and human review not verified", "No network, model access, export approval or publication"],
         }
-        with output.open("xb") as dst, staged.open("rb") as src:
-            shutil.copyfileobj(src,dst)
-        with receipt.open("x", encoding="utf-8") as dst:
-            dst.write(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+        publish_pair(staged, output, receipt, evidence)
         return evidence
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RenderError("Local export failed; existing targets were not overwritten.") from error
+
+
+def publish_pair(staged, output, receipt, evidence):
+    # Each staged file sits on its own target filesystem. Hard links publish
+    # complete bytes without replacing a target that appeared concurrently.
+    with tempfile.TemporaryDirectory(prefix=".makevideo-receipt-", dir=receipt.parent) as temporary:
+        pending = Path(temporary) / "receipt.json"
+        pending.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.link(staged, output)
+        try:
+            os.link(pending, receipt)
+        except OSError:
+            try:
+                if os.path.samestat(staged.stat(), output.lstat()):
+                    output.unlink()
+            except FileNotFoundError:
+                pass
+            raise
 
 
 def main() -> int:
