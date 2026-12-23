@@ -1,3 +1,4 @@
+import { normalizeMotionScene, MAX_MOTION_CHARS } from './motionLayers.js';
 import { MAX_SHOT_IMAGE_CHARS, MAX_PROJECT_IMAGE_CHARS } from './photo.js';
 export const SCHEMA = 'makevideo/storyboard/v1';
 export const PALETTES = {
@@ -31,7 +32,9 @@ export function normalizeProject(raw) {
     if (imageData && (imageData.length > MAX_SHOT_IMAGE_CHARS || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(imageData))) {
       throw new Error('Shot image must be a bounded JPEG encoded inside the storyboard.');
     }
+    const motionScene=normalizeMotionScene(s.motion_scene,imageData);
     return {
+      ...(motionScene?{motion_scene:motionScene}:{}),
       imageData,
       id: clean(s.id, 100) || id(), title: clean(s.title || `Shot ${i+1}`, 100),
       duration: Math.max(2, Math.min(12, Number.isFinite(Number(s.duration)) ? Number(s.duration) : 4)),
@@ -44,6 +47,7 @@ export function normalizeProject(raw) {
   if (shots.reduce((sum, s) => sum + s.imageData.length, 0) > MAX_PROJECT_IMAGE_CHARS) {
     throw new Error('Project contains too much embedded image data; remove or simplify some images.');
   }
+  if(shots.reduce((sum,s)=>sum+s.imageData.length+(s.motion_scene?.layers.reduce((n,l)=>n+l.imageData.length,0)||0),0)>MAX_MOTION_CHARS) throw new Error('Project exceeds the combined motion-image budget.');
   return {
     schema: SCHEMA, title: clean(raw.title || 'Untitled film', 100),
     format: ['16:9', '9:16', '1:1'].includes(raw.format) ? raw.format : '16:9',
