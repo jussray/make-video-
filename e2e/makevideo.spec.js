@@ -281,3 +281,32 @@ test('local MakeImage receipt handoff validates PNG before changing a shot', asy
   await expect(page.locator('#shot-continuity')).toHaveValue(new RegExp(sha));
   await expect(page.locator('#shot-image-status')).toContainText('Image attached');
 });
+
+test('authored motion imports real cutouts and preserves the prior project if invalid', async ({ page }) => {
+  test.setTimeout(40000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(base);
+  const plan = await page.evaluate(() => {
+    const canvas=document.createElement('canvas');canvas.width=960;canvas.height=540;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#080a0e';ctx.fillRect(0,0,960,540);
+    ctx.fillStyle='#326496';ctx.fillRect(15,15,100,100);const imageData=canvas.toDataURL('image/jpeg');
+    ctx.clearRect(0,0,960,540);ctx.fillStyle='#f0141e';ctx.fillRect(250,100,60,50);const red=canvas.toDataURL('image/png');
+    ctx.clearRect(0,0,960,540);ctx.fillStyle='#0fdc50';ctx.fillRect(400,260,40,40);const green=canvas.toDataURL('image/png');
+    return {schema:'makevideo/storyboard/v1',title:'Authored motion fixture',format:'16:9',shots:[{id:'fixture',title:'Local source layers',duration:3,imageData,motion_scene:{schema:'makevideo/authored-layers/v1',background_is_clean:true,layers:[
+      {id:'hand',imageData:red,pivotX:.3,pivotY:.25,keyframes:[{event:'rest',t:0,x:0,y:0,angle:0},{event:'tap',t:.4,x:0,y:.3,angle:0},{event:'return',t:1,x:0,y:0,angle:0}]},
+      {id:'ink',imageData:green,pivotX:.43,pivotY:.52,keyframes:[{event:'hidden',t:0,x:0,y:0,angle:0,opacity:0},{event:'contact',after:'tap',t:.65,x:0,y:0,angle:0,opacity:1},{event:'settle',t:1,x:0,y:0,angle:0,opacity:0,scale:1.5}]}
+    ]}}]};
+  });
+  const load = value => page.locator('#import-file').setInputFiles({name:'authored.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+  await load(plan);
+  await expect(page.locator('#shot-image-status')).toContainText('Authored motion layers');
+  const seek = t => page.locator('#seek').evaluate((el,t)=>{el.value=t;el.dispatchEvent(new Event('input'));},t);
+  const pixel = (x,y) => page.locator('#preview').evaluate((el,[x,y])=>Array.from(el.getContext('2d').getImageData(x,y,1,1).data),[x,y]);
+  await seek(0);expect((await pixel(280,125))[0]).toBeGreaterThan(200);const anchor=await pixel(45,45);
+  await seek(1.2);expect((await pixel(280,125))[0]).toBeLessThan(60);expect((await pixel(280,287))[0]).toBeGreaterThan(200);
+  await seek(1.95);expect((await pixel(420,280))[1]).toBeGreaterThan(180);expect(await pixel(45,45)).toEqual(anchor);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const invalid=structuredClone(plan);invalid.shots[0].motion_scene.layers[1].keyframes[1].after='return';
+  await load(invalid);await expect(page.locator('#toast')).toContainText('Import rejected');
+  await expect(page.locator('#project-title')).toHaveValue(plan.title);
+});

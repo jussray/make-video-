@@ -2,7 +2,7 @@ import { newProject, newShot, normalizeProject, totalDuration, formatTime, shotA
 import { preferredVideoType, finalizeVideoBlob } from './recording.js';
 import { photoToShotData } from './photo.js';
 import { importMakeImageFiles } from './makeimageHandoff.js';
-import { preloadProjectPhotos, drawShotPhoto, clearPhotoCache } from './photoCache.js';
+import { preloadProjectPhotos, drawShotPhoto, drawAuthoredMotionScene, clearPhotoCache } from './photoCache.js';
 import { validateAudioFile, decodeSoundtrack, makeAudioTrack } from './audio.js';
 import { storyEngineDraftJson } from './storyEngineHandoff.js';
 
@@ -61,6 +61,13 @@ function drawFrame(target, activeProject, second) {
   for(let n=0;n<6;n++) { c.beginPath(); c.arc(W*.55, H*.5, scale*(.3+n*.12)+Math.sin(second*.55)*12, 0, Math.PI*2);c.stroke(); }
   c.restore();
   const shotStart=activeProject.shots.slice(0,index).reduce((sum,item)=>sum+item.duration,0);
+  if(shot.motion_scene){
+    let rendered=false;
+    try{rendered=drawAuthoredMotionScene(c,shot,W,H,second-shotStart,()=>renderPreview());}
+    catch(error){if(target!==canvas)throw error;c.fillStyle='#101014';c.fillRect(0,0,W,H);c.fillStyle='#fdfaff';c.font='16px sans-serif';c.textAlign='center';c.fillText('Authored layers could not be validated',W/2,H/2,W*.9);return index;}
+    if(!rendered){if(target!==canvas)throw new Error('Authored layers are not ready for export.');c.fillStyle='#101014';c.fillRect(0,0,W,H);c.fillStyle='#fdfaff';c.font='20px sans-serif';c.textAlign='center';c.fillText('Loading authored layers…',W/2,H/2);}
+    return index;
+  }
   drawShotPhoto(c,shot.imageData,W,H,second-shotStart,shot.duration,()=>renderPreview());
   c.fillStyle='rgba(255,255,255,.86)'; c.textAlign='left'; c.font=`700 ${Math.max(12, Math.round(scale*.021))}px sans-serif`;
   c.fillText('MAKEVIDEO  /  JUSS & CO.', W*.075, H*.10);
@@ -101,8 +108,8 @@ function renderInspector() {
   const shot=project.shots[selected];
   $('shot-label').textContent=`${String(selected+1).padStart(2,'0')} / ${String(project.shots.length).padStart(2,'0')}`;
   for(const field of document.querySelectorAll('[data-shot-field]')) field.value=shot[field.dataset.shotField];
-  $('shot-image-status').textContent=shot.imageData?'Image attached · stored in this browser':'No image added · color animation will render';
-  $('remove-shot-image').disabled=!shot.imageData;
+  $('shot-image-status').textContent=shot.motion_scene?'Authored motion layers · local JSON only':shot.imageData?'Image attached · stored in this browser':'No image added · color animation will render';
+  $('remove-shot-image').disabled=!shot.imageData||!!shot.motion_scene;
 }
 function renderRail() {
   const host=$('shot-list');host.replaceChildren();
@@ -142,10 +149,10 @@ async function exportAnimatic() {
   stopPlayback();exporting=true;
   const btn=$('export-webm'), original=btn.textContent;
   btn.disabled=true;
-  const snapshot=normalizeProject(project),duration=totalDuration(snapshot);
-  const output=document.createElement('canvas');setSize(output,snapshot.format);
   let recorder,videoStream,mixedStream,mix,audioContext;
   try {
+    const snapshot=normalizeProject(project),duration=totalDuration(snapshot);
+    const output=document.createElement('canvas');setSize(output,snapshot.format);
     // Create/resume the AudioContext inside the explicit export click gesture.
     // A soundtrack is never downgraded silently to a video-only export.
     if(selectedSoundtrack) {
@@ -154,7 +161,7 @@ async function exportAnimatic() {
       audioContext=new AudioEngine();
       await audioContext.resume();
     }
-    await preloadProjectPhotos(snapshot.shots);
+    await preloadProjectPhotos(snapshot.shots,output.width,output.height);
     if(selectedSoundtrack) {
       const buffer=await decodeSoundtrack(selectedSoundtrack,audioContext);
       const level=Number($('soundtrack-volume').value)/100;
@@ -173,10 +180,10 @@ async function exportAnimatic() {
     recorder.start(250);
     if(mix) mix.source.start(audioContext.currentTime + 0.08);
     const start=performance.now();
-    await new Promise(resolve=>{
+    await new Promise((resolve,reject)=>{
       function frame(now) {
         const second=Math.min((now-start)/1000,duration);
-        drawFrame(output,snapshot,second);
+        try{drawFrame(output,snapshot,second);}catch(error){reject(error);return;}
         btn.textContent=`Exporting ${Math.floor(second)} / ${Math.ceil(duration)}s`;
         if(second<duration)requestAnimationFrame(frame);else resolve();
       }
@@ -231,6 +238,7 @@ $('makeimage-attach').addEventListener('click', async () => {
     if (project.format !== originalFormat) throw new Error('Project aspect ratio changed during verification; retry.');
     const nextShots = project.shots.map(shot => {
       if (shot.id !== shotId) return shot;
+      if(shot.motion_scene)throw new Error("Authored motion binds this background. Import a new scene instead.");
       const notes = [shot.continuity, continuity].filter(Boolean).join('\n');
       if (notes.length > 1000) throw new Error('Continuity notes are full. Shorten them before importing proof.');
       return { ...shot, imageData, continuity: notes };
@@ -261,7 +269,7 @@ $('shot-image').addEventListener('change',async event=>{
   $('shot-image-status').textContent='Optimizing image for local storage…';
   try{
     const imageData=await photoToShotData(file,project.format);
-    const nextShots=project.shots.map(shot=>shot.id===shotId?{...shot,imageData}:shot);
+    const nextShots=project.shots.map(shot=>{if(shot.id!==shotId)return shot;if(shot.motion_scene)throw new Error("Authored motion binds this background. Import a new scene instead.");return {...shot,imageData};});
     const candidate=normalizeProject({...project,shots:nextShots});
     const index=candidate.shots.findIndex(shot=>shot.id===shotId);
     if(index<0)throw new Error('Selected shot no longer exists.');
@@ -271,6 +279,7 @@ $('shot-image').addEventListener('change',async event=>{
 });
 $('remove-shot-image').addEventListener('click',()=>{
   const shot=project.shots[selected];if(!shot.imageData)return;
+  if(shot.motion_scene){notify('Authored motion binds this background. Import a new scene instead.');return;}
   shot.imageData='';stopPlayback();redraw();notify('Shot image removed');
 });
 $('clear-local-project').addEventListener('click',()=>{
@@ -283,7 +292,7 @@ $('clear-local-project').addEventListener('click',()=>{
 $('play-btn').addEventListener('click',startPlayback);
 $('seek').addEventListener('input',e=>{stopPlayback();elapsed=Number(e.target.value);renderPreview();});
 $('project-title').addEventListener('input',e=>{project.title=e.target.value.slice(0,100);save();renderPreview();});
-$('project-format').addEventListener('change',e=>{project.format=e.target.value;stopPlayback();renderPreview();save();});
+$('project-format').addEventListener('change',e=>{if(project.shots.some(s=>s.motion_scene)&&e.target.value!==project.format){e.target.value=project.format;notify('Authored scene aspect is fixed. Import a scene for the new format.');return;}project.format=e.target.value;stopPlayback();renderPreview();save();});
 for(const field of document.querySelectorAll('[data-project-field]')) field.addEventListener('input',e=>{project[e.target.dataset.projectField]=e.target.value;save();});
 for(const field of document.querySelectorAll('[data-shot-field]')) field.addEventListener('input',e=>{
   const key=e.target.dataset.shotField;
@@ -295,13 +304,13 @@ $('shot-list').addEventListener('click',e=>{
   const button=e.target.closest('button');if(!button)return;
   stopPlayback();
   if('select' in button.dataset) {selected=Number(button.dataset.select);renderInspector();renderRail();elapsed=project.shots.slice(0,selected).reduce((t,s)=>t+s.duration,0);renderPreview();return;}
-  if('duplicate' in button.dataset){if(project.shots.length>=24)return;const i=Number(button.dataset.duplicate),copy={...project.shots[i],id:newShot().id,title:project.shots[i].title+' copy'};project.shots.splice(i+1,0,copy);selected=i+1;}
+  if('duplicate' in button.dataset){if(project.shots.length>=24)return;const i=Number(button.dataset.duplicate),copy={...project.shots[i],id:newShot().id,title:project.shots[i].title+' copy'};try{const shots=[...project.shots];shots.splice(i+1,0,copy);project=normalizeProject({...project,shots});selected=i+1;}catch(error){notify(error.message);return;}}
   else if('delete' in button.dataset){if(project.shots.length<=1)return;const i=Number(button.dataset.delete);project.shots.splice(i,1);selected=Math.max(0,Math.min(selected,project.shots.length-1));}
   else if('move' in button.dataset){const i=Number(button.dataset.index),j=i+(button.dataset.move==='up'?-1:1);if(j<0||j>=project.shots.length)return;[project.shots[i],project.shots[j]]=[project.shots[j],project.shots[i]];selected=j;}
   redraw();
 });
 $('add-shot').addEventListener('click',()=>{if(project.shots.length>=24)return;stopPlayback();project.shots.push(newShot(project.shots.length+1));selected=project.shots.length-1;redraw();notify('Shot added');});
-$('export-json').addEventListener('click',()=>{fileDownload(new Blob([JSON.stringify(normalizeProject(project),null,2)],{type:'application/json'}),'json');notify('Storyboard JSON exported');});
+$('export-json').addEventListener('click',()=>{try{fileDownload(new Blob([JSON.stringify(normalizeProject(project),null,2)],{type:'application/json'}),'json');notify('Storyboard JSON exported');}catch(error){notify(error.message);}});
 $('export-storyengine').addEventListener('click', () => {
   try {
     const draft = storyEngineDraftJson(normalizeProject(project));
@@ -315,7 +324,7 @@ $('import-btn').addEventListener('click',()=>$('import-file').click());
 $('import-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
   if(file.size>3200000){notify('Storyboard JSON too large (3.2 MB max).');return;}
-  try{const imported=normalizeProject(JSON.parse(await file.text()));stopPlayback();project=imported;selected=0;redraw();notify('Storyboard imported');}
+  try{const imported=normalizeProject(JSON.parse(await file.text()));if(imported.shots.some(s=>s.motion_scene)){const [w,h]=dimensions(imported.format);await preloadProjectPhotos(imported.shots,w,h);}stopPlayback();project=imported;selected=0;redraw();notify('Storyboard imported');}
   catch(error){notify(`Import rejected: ${error.message}`);}
 });
 $('export-webm').addEventListener('click',exportAnimatic);
