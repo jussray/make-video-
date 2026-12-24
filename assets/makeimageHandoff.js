@@ -11,6 +11,43 @@ function requireObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+const CRC_TABLE = Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++) c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0;});
+function chunkCRC(bytes,start,end){let c=0xffffffff;for(let i=start;i<end;i++)c=CRC_TABLE[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0;}
+function validateStillPng(bytes,header){
+  let offset=8,seenHeader=false,seenPalette=false,seenData=false,dataClosed=false,seenEnd=false,seenTransparency=false;
+  let depth=0,color=0,paletteEntries=0;
+  const allowedDepths={0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
+  while(offset+12<=bytes.length){
+    const length=header.getUint32(offset), type=String.fromCharCode(...bytes.subarray(offset+4,offset+8)),end=offset+length+12;
+    if(end>bytes.length||!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type))throw new Error('Malformed PNG chunk.');
+    if(chunkCRC(bytes,offset+4,end-4)!==header.getUint32(end-4))throw new Error('PNG chunk CRC mismatch.');
+    if(['acTL','fcTL','fdAT'].includes(type))throw new Error('Expected a single still PNG, not animated PNG.');
+    if(!seenHeader&&type!=='IHDR')throw new Error('IHDR must be the first PNG chunk.');
+    if(type==='IHDR'){
+      if(seenHeader||length!==13)throw new Error('Duplicate or malformed PNG IHDR.');
+      const width=header.getUint32(offset+8),height=header.getUint32(offset+12);
+      depth=bytes[offset+16];color=bytes[offset+17];
+      if(!width||!height||width>8192||height>8192||width*height>20_000_000||!allowedDepths[color]?.includes(depth)||bytes[offset+18]!==0||bytes[offset+19]!==0||![0,1].includes(bytes[offset+20]))throw new Error('Unsupported PNG IHDR.');
+      seenHeader=true;
+    }else if(type==='PLTE'){
+      if(seenPalette||seenData||seenTransparency||[0,4].includes(color)||length===0||length>768||length%3||(color===3&&length/3>2**depth))throw new Error('Invalid PNG PLTE ordering or size.');
+      seenPalette=true;paletteEntries=length/3;
+    }else if(type==='tRNS'){
+      if(seenTransparency||seenData||[4,6].includes(color)||(color===0&&length!==2)||(color===2&&length!==6)||(color===3&&(!seenPalette||length===0||length>paletteEntries)))throw new Error('Invalid PNG transparency chunk.');
+      seenTransparency=true;
+    }else if(type==='IDAT'){
+      if(dataClosed||(color===3&&!seenPalette))throw new Error('Invalid PNG IDAT ordering.');
+      seenData=true;
+    }else if(type==='IEND'){
+      if(length!==0||!seenData||end!==bytes.length)throw new Error('Invalid PNG end or trailing bytes.');
+      seenEnd=true;break;
+    }else if(/^[A-Z]/.test(type))throw new Error('Unknown critical PNG chunk.');
+    if(seenData&&type!=='IDAT')dataClosed=true;
+    offset=end;
+  }
+  if(!seenHeader||!seenData||!seenEnd)throw new Error('Incomplete PNG chunk structure.');
+}
+
 export async function verifyMakeImageReceipt(pngBytes, receipt) {
   if (!(pngBytes instanceof ArrayBuffer) || pngBytes.byteLength < 24 ||
       pngBytes.byteLength > MAX_PNG) {
@@ -32,16 +69,20 @@ export async function verifyMakeImageReceipt(pngBytes, receipt) {
       receipt.state !== 'VERIFIED_LOCAL_RENDER' ||
       !requireObject(receipt.output) ||
       receipt.output.format !== 'PNG' ||
-      !SHA_256.test(receipt.output.sha256) ||
-      !SHA_256.test(receipt.continuity_fingerprint) ||
+      (typeof receipt.output.sha256 !== "string" || !SHA_256.test(receipt.output.sha256)) ||
+      (typeof receipt.continuity_fingerprint !== "string" || !SHA_256.test(receipt.continuity_fingerprint)) ||
       !requireObject(receipt.continuity_cookie) ||
-      receipt.continuity_cookie.publish_authority !== false) {
+      receipt.continuity_cookie.publish_authority !== false ||
+      (receipt.continuity_cookie.release_authority !== undefined && receipt.continuity_cookie.release_authority !== false) ||
+      (receipt.output.ai_inference_verified !== undefined && receipt.output.ai_inference_verified !== false) ||
+      (receipt.output.full_decode !== undefined && receipt.output.full_decode !== true) ||
+      (receipt.continuity_cookie.parent !== undefined && receipt.continuity_cookie.parent !== receipt.continuity_fingerprint.slice(0,16))) {
     throw new Error('MakeImage receipt does not match the supported local-composite proof format.');
   }
-  if (receipt.output.bytes !== undefined && receipt.output.bytes !== pngBytes.byteLength) {
+  if (receipt.output.bytes !== undefined && (!Number.isSafeInteger(receipt.output.bytes) || receipt.output.bytes !== pngBytes.byteLength)) {
     throw new Error('PNG byte count differs from the receipt.');
   }
-  if (receipt.output.pixel_sha256 !== undefined && (!SHA_256.test(receipt.output.pixel_sha256) || receipt.output.full_decode !== true)) {
+  if (receipt.output.pixel_sha256 !== undefined && (typeof receipt.output.pixel_sha256 !== "string" || !SHA_256.test(receipt.output.pixel_sha256) || receipt.output.full_decode !== true)) {
     throw new Error('Unsupported decoded pixel proof.');
   }
   if (width !== receipt.output.width || height !== receipt.output.height) {
@@ -56,8 +97,12 @@ export async function verifyMakeImageReceipt(pngBytes, receipt) {
   if (digest !== receipt.output.sha256) {
     throw new Error('PNG bytes do not match the MakeImage receipt SHA-256.');
   }
+  validateStillPng(bytes, header);
   return {
     digest,
+    publication_authorized: false,
+    release_authorized: false,
+    producer_authenticated: false,
     continuity: 'Source: MakeImage local PNG composite; original SHA-256 ' + digest +
       '; continuity ' + receipt.continuity_fingerprint +
       '. File bytes matched receipt; producer authenticity, AI inference, rights, and publication are not verified.'
@@ -102,12 +147,14 @@ export async function importMakeImageFiles(imageFile, receiptFile, format = '16:
   const bytes = await imageFile.arrayBuffer();
   const result = await verifyMakeImageReceipt(bytes, receipt);
   let pixel_digest_matched = false;
+  // Every import, including legacy byte-only receipts, must decode as opaque still pixels.
+  const actual=await inspectPixels(bytes,receipt.output.width,receipt.output.height);
+  if(typeof actual!=='string'||!SHA_256.test(actual))throw new Error('Decoded pixels unavailable.');
   if(receipt.output.pixel_sha256 !== undefined){
-    const actual=await inspectPixels(bytes,receipt.output.width,receipt.output.height);
     if(actual!==receipt.output.pixel_sha256) throw new Error('Decoded pixels do not match the MakeImage receipt.');
     pixel_digest_matched=true;
   }
   // Convert the identical verified bytes, not a second read of the original input.
   const imageData = await convertImage(new Blob([bytes],{type:'image/png'}), format);
-  return { ...result, pixel_digest_matched, imageData };
+  return { ...result, continuity: result.continuity + (pixel_digest_matched ? ' Decoded pixel digest matched.' : ' Legacy byte-only receipt; decoded pixels not pinned.'), pixel_digest_matched, imageData };
 }
