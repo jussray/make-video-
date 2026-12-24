@@ -310,3 +310,24 @@ test('authored motion imports real cutouts and preserves the prior project if in
   await load(invalid);await expect(page.locator('#toast')).toContainText('Import rejected');
   await expect(page.locator('#project-title')).toHaveValue(plan.title);
 });
+
+test('legacy image receipt cannot attach real transparent PNG even with exact matching SHA', async ({page}) => {
+  await page.goto(base);
+  const transparent = Buffer.from(await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;
+    const ctx=canvas.getContext('2d');ctx.clearRect(0,0,2,2);ctx.fillStyle='#ff0000';ctx.fillRect(0,0,1,1);
+    const b=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    return Array.from(new Uint8Array(await b.arrayBuffer()));
+  }));
+  const receipt={schema:'makeimage/local-composite/v1',state:'VERIFIED_LOCAL_RENDER',
+    continuity_fingerprint:'b'.repeat(64),continuity_cookie:{publish_authority:false},
+    output:{format:'PNG',sha256:createHash('sha256').update(transparent).digest('hex'),width:2,height:2}};
+  const before=await page.locator('#shot-continuity').inputValue();
+  const imageBefore=await page.locator('#shot-image-status').textContent();
+  await page.locator('#makeimage-png').setInputFiles({name:'transparent.png',mimeType:'image/png',buffer:transparent});
+  await page.locator('#makeimage-receipt').setInputFiles({name:'transparent.receipt.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(receipt))});
+  await page.locator('#makeimage-attach').click();
+  await expect(page.locator('#makeimage-status')).toContainText('opaque');
+  await expect(page.locator('#shot-continuity')).toHaveValue(before);
+  expect(await page.locator('#shot-image-status').textContent()).toBe(imageBefore);
+});
