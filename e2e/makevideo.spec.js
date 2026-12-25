@@ -2,8 +2,117 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 const base = 'http://127.0.0.1:4173/';
+
+for (const viewport of [{width:1280,height:900},{width:390,height:844}]) {
+ test('opt-in offline storyboard and animatic survive reconnect at '+viewport.width+'px',async({page,context},info)=>{
+  test.setTimeout(65000);
+  const errors=[],external=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('request',request=>{if(/^https?:/.test(request.url())&&!request.url().startsWith(base))external.push(request.url())});
+  await page.setViewportSize(viewport);
+  await page.addInitScript(()=>{
+   const original=URL.createObjectURL.bind(URL);
+   URL.createObjectURL=blob=>{if(blob?.type?.startsWith('video/'))window.__offlineCapturedVideo=blob;return original(blob)};
+  });
+  await page.goto(base);
+  await page.getByRole('link',{name:'Start Creating'}).click();
+  await page.locator('#project-title').fill('Offline synthetic storyboard');
+  await page.locator('#shot-title').fill('Before network loss');
+  await page.locator('#shot-narration').fill('Synthetic private local note');
+  await page.locator('#shot-duration').fill('2');
+  await page.locator('#offline-panel summary').click();
+  const enable=page.getByRole('button',{name:'Enable offline editor'});
+  await expect(enable).toBeEnabled();
+  expect(await page.evaluate(async()=>({registration:!!await navigator.serviceWorker.getRegistration(),caches:await caches.keys()}))).toEqual({registration:false,caches:[]});
+  await enable.click();
+  await expect(page.locator('#offline-status')).toContainText('Offline editor ready',{timeout:20000});
+  await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  const staticPaths=['/','/assets/app.js','/assets/approved-welcome-reference.jpg','/assets/audio.js',
+    '/assets/makeimageHandoff.js','/assets/model.js','/assets/motionLayers.js','/assets/offline.js','/assets/photo.js',
+    '/assets/photoCache.js','/assets/recording.js','/assets/storyEngineHandoff.js','/assets/styles.css'].sort();
+  expect(await page.evaluate(async()=>{
+   const names=(await caches.keys()).filter(name=>name.startsWith('makevideo-static-'));
+   const requests=await(await caches.open(names[0])).keys();
+   return {count:names.length,paths:requests.map(request=>new URL(request.url).pathname).sort()};
+  })).toEqual({count:1,paths:staticPaths});
+  await page.evaluate(async()=>{await fetch('/?synthetic-private=fixture',{cache:'no-store'});await fetch('/api/offline-fixture',{cache:'no-store'});});
+  const secondTab=await context.newPage();
+  await secondTab.goto(base);
+  await expect(secondTab.locator('#offline-status')).toHaveText(/Offline editor ready/);
+  await page.bringToFront();
+  await context.setOffline(true);
+  try {
+   const response=await page.reload({waitUntil:'load'});
+   expect(response?.fromServiceWorker()).toBe(true);
+   await expect(page).toHaveURL(/#studio$/);
+   expect(await page.evaluate(()=>navigator.onLine)).toBe(false);
+   if(!await page.locator('#offline-panel').evaluate(el=>el.open))await page.locator('#offline-panel summary').click();
+   await expect(page.locator('#offline-status')).toContainText('Offline editor ready');
+   await expect(page.locator('#project-title')).toHaveValue('Offline synthetic storyboard');
+   await expect(page.locator('#shot-title')).toHaveValue('Before network loss');
+   const root=await page.goto(base,{waitUntil:'load'});
+   expect(root?.fromServiceWorker()).toBe(true);
+   await page.getByRole('link',{name:'Start Creating'}).click();
+   await expect(page).toHaveURL(/#studio$/);
+   await expect(page.locator('#project-title')).toHaveValue('Offline synthetic storyboard');
+   await page.locator('#shot-title').fill('Edited without network');
+   await page.locator('#shot-caption').fill('Local animatic');
+   // This small original synthetic image comes from the existing local
+   // handoff regression, not from a provider or private user file.
+   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMMN1jFwMDAxMDAwMDAAAAOIwE1OiEMugAAAABJRU5ErkJggg==','base64');
+   await page.locator('#shot-image').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+   await expect(page.locator('#shot-image-status')).toContainText('Image attached');
+   const [json]=await Promise.all([page.waitForEvent('download'),page.locator('#export-json').click()]);
+   const jsonPath=info.outputPath('offline-storyboard.json');await json.saveAs(jsonPath);
+   const storyboard=JSON.parse(await readFile(jsonPath,'utf8'));
+   expect(storyboard.title).toBe('Offline synthetic storyboard');
+   expect(storyboard.shots[0].title).toBe('Edited without network');
+   expect(storyboard.shots[0].narration).toBe('Synthetic private local note');
+   expect(storyboard.shots[0].imageData).toMatch(/^data:image\/jpeg;base64,/);
+   // An actual silent local animatic is rendered and decoded without network.
+   await page.locator('#export-webm').click();
+   await expect.poll(()=>page.evaluate(()=>window.__offlineCapturedVideo?.size??0),{timeout:20000}).toBeGreaterThan(1024);
+   const video=await page.evaluate(async()=>{
+    const blob=window.__offlineCapturedVideo,video=document.createElement('video'),url=URL.createObjectURL(blob);
+    video.src=url;video.muted=true;video.playsInline=true;
+    try{await new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('offline video decode timeout')),8000);video.onloadedmetadata=()=>{clearTimeout(t);resolve()};video.onerror=()=>{clearTimeout(t);reject(Error('offline video decode failed'))}});return {duration:video.duration,type:blob.type,size:blob.size};}
+    finally{URL.revokeObjectURL(url)}
+   });
+   expect(Number.isFinite(video.duration)).toBe(true);
+   expect(video.duration).toBeGreaterThan(0);
+   expect(video.type).toMatch(/^video\//);
+   expect(await page.evaluate(async()=>{
+    const name=(await caches.keys()).find(k=>k.startsWith('makevideo-static-')),cache=await caches.open(name),requests=await cache.keys();
+    const texts=await Promise.all(requests.map(async request=>(await cache.match(request)).text()));
+    const unavailable=await Promise.all(['/api/offline-fixture','/?synthetic-private=fixture','/assets/app.js?fixture=private'].map(p=>fetch(p,{cache:'no-store'}).then(()=>false,()=>true)));
+    return {paths:requests.map(request=>new URL(request.url).pathname).sort(),privateCached:texts.some(t=>t.includes('Synthetic private local note')||t.includes('Edited without network')),unavailable};
+   })).toEqual({paths:staticPaths,privateCached:false,unavailable:[true,true,true]});
+   await context.setOffline(false);
+   await page.reload({waitUntil:'load'});
+   await expect(page.locator('#shot-title')).toHaveValue('Edited without network');
+   await expect(page.locator('#shot-image-status')).toContainText('Image attached');
+   if(!await page.locator('#offline-panel').evaluate(el=>el.open))await page.locator('#offline-panel summary').click();
+   await page.evaluate(async()=>{await (await caches.open('unrelated-fixture-cache')).put('/other-app-fixture',new Response('synthetic other cache'));});
+   const before=await page.evaluate(()=>localStorage.getItem('juss-makevideo-storyboard-v1'));
+   await page.getByRole('button',{name:'Remove offline copy'}).click();
+   await expect(page.locator('#offline-status')).toContainText('Offline copy removed');
+   expect(await secondTab.evaluate(async()=>{
+    const worker=navigator.serviceWorker.controller;if(!worker)return false;
+    return new Promise(resolve=>{const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();resolve(false)},3000);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.ready===true)};worker.postMessage('makevideo-offline-prepare',[channel.port2]);});
+   })).toBe(false);
+   expect(await page.evaluate(async()=>({registration:!!await navigator.serviceWorker.getRegistration(),caches:await caches.keys(),project:localStorage.getItem('juss-makevideo-storyboard-v1')}))).toEqual({registration:false,caches:['unrelated-fixture-cache'],project:before});
+   await page.reload({waitUntil:'load'});
+   await expect(page.locator('#project-title')).toHaveValue('Offline synthetic storyboard');
+   await expect(page.locator('#shot-title')).toHaveValue('Edited without network');
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   expect(errors).toEqual([]);
+   expect(external).toEqual([]);
+  }finally{await context.setOffline(false); await secondTab.close();}
+ });
+}
 
 for (const width of [1280,390,320]) {
  test('approved welcome enters the existing local storyboard at '+width+'px',async({page})=>{
