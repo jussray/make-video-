@@ -19,6 +19,7 @@
   </script>
   <link rel="stylesheet" href="./assets/styles.css" />
   <script type="module" src="./assets/app.js"></script>
+  <script type="module" src="./assets/offline.js"></script>
 </head>
 <body>
   <section class="welcome" aria-labelledby="welcome-title">
@@ -64,6 +65,16 @@
           <p>Saved browser projects do not automatically follow a new web address. Open the <a href="https://make-video.mcgill-raylene.workers.dev/" target="_blank" rel="noopener noreferrer">previous MakeVideo studio</a> on the same device and browser, choose <strong>Storyboard JSON</strong>, then return to this studio and choose <strong>Import</strong>. The file moves through your device and is not uploaded to us. Review any embedded photos and private notes before sharing the JSON.</p>
         </details>
         <p class="brief-caution" id="storyengine-handoff-note">Story Engine draft export removes embedded photos, audio and private notes. Import the JSON into Story Video Studio to review an authorized workspace. Nothing is uploaded, rendered, charged, or published.</p>
+        <details id="offline-panel" class="domain-migration">
+          <summary>Work offline with the local editor</summary>
+          <p>Prepare the public editor files while online, then revisit MakeVideo offline to edit, import, and export a storyboard or supported local animatic. The existing saved project stays in this browser; export Storyboard JSON for a portable copy. Soundtrack selections are session-only. This is not cloud sync, hosted AI rendering, or publishing.</p>
+          <div class="actions">
+            <button id="offline-enable" class="button ghost" type="button" disabled>Enable offline editor</button>
+            <button id="offline-disable" class="button ghost" type="button" disabled>Remove offline copy</button>
+          </div>
+          <p id="offline-status" role="status" aria-live="polite">Offline availability has not been checked.</p>
+          <p>Offline access stores only public editor files, not your project, imported images, soundtrack or notes. Removing the offline copy leaves your existing local project and exported files intact.</p>
+        </details>
         <div class="project-info"><div class="input-group title-group"><label for="project-title">PROJECT TITLE</label><input id="project-title" maxlength="100" placeholder="Name your film" /></div><div class="input-group small-group"><label for="project-format">ASPECT RATIO</label><select id="project-format"><option>16:9</option><option>9:16</option><option>1:1</option></select></div><div class="project-stat"><span id="shot-count">1 SHOT</span><strong id="total-duration">00:04</strong><span>TOTAL RUNTIME</span></div></div>
         <section class="soundtrack-panel" aria-label="Soundtrack for exported video">
   <div class="soundtrack-intro"><div class="eyebrow">AUDIO · OPTIONAL</div><h2>Add your own soundtrack</h2><p>Choose audio you created or are licensed to use. It stays on this device and is included only when you export a video. Not included in saved JSON or the muted editor preview.</p></div>
