@@ -21,9 +21,35 @@
   <script type="module" src="./assets/app.js"></script>
 </head>
 <body>
-  <div class="app-shell">
+  <section class="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-inner">
+      <header class="welcome-header"><a class="brand" href="./" aria-label="MakeVideo home"><span class="brand-mark" aria-hidden="true">▶</span><span>MAKE<span class="brand-light">VIDEO</span><small>JUSS &amp; CO. STUDIO</small></span></a><span class="welcome-label">Your local creative studio</span></header>
+      <div class="welcome-stage">
+        <div class="welcome-copy">
+          <p class="eyebrow">CINEMATIC STORYTELLING STUDIO</p>
+          <h1 id="welcome-title">Your <em>Stories</em> Come to Life.</h1>
+          <p>Arrange your scenes, animate images you own, add captions and your own soundtrack, then export a real local animatic. Your project stays in your browser.</p>
+          <a href="#studio" class="button welcome-primary">Start Creating <span aria-hidden="true">→</span></a>
+          <p class="welcome-note">No account required for this local editor. Hosted AI rendering and publishing are not connected.</p>
+        </div>
+        <div class="welcome-art">
+          <!-- Original founder-provided concept, clipped to artwork only. No painted controls. -->
+          <svg class="welcome-image" viewBox="520 80 650 444" width="650" height="444" role="img" aria-label="Illustrative cinematic bedroom with violet city lights and scrapbook photographs" style="overflow:hidden">
+            <image href="./assets/approved-welcome-reference.jpg" x="0" y="0" width="1536" height="1024" />
+          </svg>
+        </div>
+      </div>
+      <ul class="welcome-tools" aria-label="Current MakeVideo tools">
+        <li><strong>Storyboard</strong><span>Build and reorder your shots.</span></li>
+        <li><strong>Image motion</strong><span>Animate photos or authored layers.</span></li>
+        <li><strong>Soundtrack</strong><span>Use audio you have permission to use.</span></li>
+        <li><strong>Local export</strong><span>Save your animatic and storyboard.</span></li>
+      </ul>
+    </div>
+  </section>
+  <div class="app-shell" id="studio" tabindex="-1" aria-label="MakeVideo local storyboard editor">
     <aside class="sidebar" aria-label="Studio navigation">
-      <a class="brand" href="./" aria-label="MakeVideo home"><span class="brand-mark">▶</span><span>MAKE<span class="brand-light">VIDEO</span><small>JUSS & CO. STUDIO</small></span></a>
+      <a class="brand" href="./" aria-label="Back to MakeVideo welcome"><span class="brand-mark">▶</span><span>MAKE<span class="brand-light">VIDEO</span><small>JUSS & CO. STUDIO</small></span></a>
       <div class="sidebar-label">WORKSPACE</div>
       <div class="nav-item active"><span>▧</span> Storyboard <span class="nav-pill">LIVE</span></div>
       <div class="sidebar-note"><span class="note-icon">✦</span><strong>Build the story first.</strong><p>Arrange shots, shape your visual direction, add audio, and export a video animatic in your browser.</p></div>
@@ -32,7 +58,7 @@
     <main class="main">
       <header class="topbar"><div class="crumb">Juss & Co. <span>/</span> Creative Studio <span>/</span> <strong>MakeVideo</strong></div><span class="saving" id="save-status" role="status">Saved locally</span></header>
       <div class="workspace">
-        <div class="heading"><div><div class="eyebrow">YOUR PRODUCTION WORKSPACE</div><h1>Make something <em>move.</em></h1><p class="subhead">MakeVideo is a browser storyboard and animatic editor. Arrange shots, create local photo animatics or import authored transparent motion layers, add a soundtrack and export video locally. Your story stays in your hands.</p></div><div class="actions"><button class="button ghost" id="import-btn">↥ Import</button><button class="button ghost" id="export-json">↧ Storyboard JSON</button><button class="button ghost" id="export-storyengine" type="button" aria-describedby="storyengine-handoff-note">↧ Story Engine draft</button><button class="button accent" id="export-webm">▶ Export animatic</button><input type="file" accept=".json,application/json" id="import-file" hidden /></div></div>
+        <div class="heading"><div><div class="eyebrow">YOUR PRODUCTION WORKSPACE</div><h2 class="workspace-title">Make something <em>move.</em></h2><p class="subhead">MakeVideo is a browser storyboard and animatic editor. Arrange shots, create local photo animatics or import authored transparent motion layers, add a soundtrack and export video locally. Your story stays in your hands.</p></div><div class="actions"><button class="button ghost" id="import-btn">↥ Import</button><button class="button ghost" id="export-json">↧ Storyboard JSON</button><button class="button ghost" id="export-storyengine" type="button" aria-describedby="storyengine-handoff-note">↧ Story Engine draft</button><button class="button accent" id="export-webm">▶ Export animatic</button><input type="file" accept=".json,application/json" id="import-file" hidden /></div></div>
         <details id="domain-migration" class="domain-migration" hidden>
           <summary>Worked on the old MakeVideo address? Bring your storyboard here</summary>
           <p>Saved browser projects do not automatically follow a new web address. Open the <a href="https://make-video.mcgill-raylene.workers.dev/" target="_blank" rel="noopener noreferrer">previous MakeVideo studio</a> on the same device and browser, choose <strong>Storyboard JSON</strong>, then return to this studio and choose <strong>Import</strong>. The file moves through your device and is not uploaded to us. Review any embedded photos and private notes before sharing the JSON.</p>
