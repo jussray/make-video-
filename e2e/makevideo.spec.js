@@ -5,6 +5,29 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const base = 'http://127.0.0.1:4173/';
 
+for (const width of [1280,390,320]) {
+ test('approved welcome enters the existing local storyboard at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:width===1280?900:844});
+  const errors=[],external=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith(base))external.push(r.url())});
+  await page.goto(base);
+  await expect(page.getByRole('heading',{name:'Your Stories Come to Life.'})).toBeVisible();
+  const art=await page.locator('.welcome-image').evaluate(e=>({viewBox:e.getAttribute('viewBox'),overflow:getComputedStyle(e).overflow,rect:e.getBoundingClientRect().width}));
+  expect(art.viewBox).toBe('520 80 650 444');expect(art.overflow).toBe('hidden');expect(art.rect).toBeGreaterThan(0);
+  const cta=page.getByRole('link',{name:'Start Creating'});await expect(cta).toBeVisible();
+  await cta.focus();await cta.press('Enter');
+  await expect(page).toHaveURL(/#studio$/);
+  await expect(page.locator('#project-title')).toBeVisible();
+  await page.locator('#project-title').fill('Synthetic welcome journey');
+  await page.locator('#add-shot').click();await expect(page.locator('#shot-count')).toHaveText('2 SHOTS');
+  await expect(page.locator('#export-webm')).toBeEnabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(external).toEqual([]);expect(errors).toEqual([]);
+ });
+}
+
+
 test('mobile storyboard edits and restores shots without overflowing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);

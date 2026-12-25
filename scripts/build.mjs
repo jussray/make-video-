@@ -1,7 +1,7 @@
 import { cp, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 const root = process.cwd();
-for (const entry of ['index.html', 'assets/app.js', 'assets/model.js', 'assets/recording.js', 'assets/photo.js', 'assets/photoCache.js', 'assets/audio.js', 'assets/makeimageHandoff.js', 'assets/styles.css', 'robots.txt', 'sitemap.xml', 'llms.txt', 'crawlers.json']) {
+for (const entry of ['index.html', 'assets/app.js', 'assets/model.js', 'assets/recording.js', 'assets/photo.js', 'assets/photoCache.js', 'assets/audio.js', 'assets/makeimageHandoff.js', 'assets/styles.css', 'assets/approved-welcome-reference.jpg', 'robots.txt', 'sitemap.xml', 'llms.txt', 'crawlers.json']) {
   const info = await stat(path.join(root, entry));
   if (!info.isFile() || info.size === 0) throw new Error(`Required source missing or empty: ${entry}`);
 }
