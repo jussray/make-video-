@@ -1,26 +1,10 @@
 name: MAKEVIDEO protocol checks
 on:
   pull_request:
-    paths:
-      - 'src/**'
-      - 'test/**'
-      - 'package.json'
-      - 'CAPABILITY.md'
-      - 'EXPORT_AUDIT.md'
-      - 'examples/**'
-      - '.github/workflows/protocol-checks.yml'
   push:
     branches:
       - 'main'
       - 'export/make-video-contract'
-    paths:
-      - 'src/**'
-      - 'test/**'
-      - 'package.json'
-      - 'CAPABILITY.md'
-      - 'EXPORT_AUDIT.md'
-      - 'examples/**'
-      - '.github/workflows/protocol-checks.yml'
 jobs:
   protocol:
     strategy:
@@ -32,9 +16,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact tested head
+        run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - run: npm ci
       - run: npm test
       - uses: actions/setup-python@v5
         with:
