@@ -3,47 +3,7 @@ name: MakeVideo studio checks
 on:
   push:
     branches: [main, fix/makevideo-canonical-migration, fix/makevideo-real-motion-demo-v1]
-    paths:
-      - 'LAUNCH-TRUTH.md'
-      - 'README.md'
-      - 'assets/**'
-      - 'src/**'
-      - 'test/**'
-      - 'demo.py'
-      - 'native_production.py'
-      - 'robots.txt'
-      - 'sitemap.xml'
-      - 'llms.txt'
-      - 'crawlers.json'
-      - 'demo_tests/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'e2e/**'
-      - 'index.html'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'wrangler.jsonc'
-      - '.github/workflows/studio-checks.yml'
   pull_request:
-    paths:
-      - 'LAUNCH-TRUTH.md'
-      - 'README.md'
-      - 'wrangler.jsonc'
-      - 'assets/**'
-      - 'demo.py'
-      - 'native_production.py'
-      - 'robots.txt'
-      - 'sitemap.xml'
-      - 'llms.txt'
-      - 'crawlers.json'
-      - 'demo_tests/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'e2e/**'
-      - 'index.html'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/studio-checks.yml'
 permissions:
   contents: read
 jobs:
@@ -52,8 +12,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Verify exact tested head
-        run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+        run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
